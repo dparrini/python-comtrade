@@ -137,6 +137,9 @@ _BINARY_ANALOG_TYPECODE = {_TYPE_BINARY: "h", _TYPE_BINARY32: "i",
                            _TYPE_FLOAT32: "f"}
 # maximum timestamp value (0xFFFFFFFF marks missing timestamps)
 _MAX_TIMESTAMP = 0xFFFFFFFE
+# value of each bit (0 to 7) for all byte values, for bytes.translate
+_BIT_TABLES = tuple(bytes((byte >> bit) & 1 for byte in range(256))
+                    for bit in range(8))
 # CRLF line endings, as required by the standard
 _NEWLINE = "\r\n"
 
@@ -193,6 +196,19 @@ def _unpack_column(data, row_size: int, offset: int, typecode: str,
     for k in range(size):
         column[k::size] = data[start + k:end:row_size]
     values = array.array(typecode, column)
+    if sys.byteorder == "big":
+        values.byteswap()
+    return values
+
+
+def _bit_values(data: bytes, bit: int) -> array.array:
+    """Return the value (0 or 1) of a bit of each byte in data, as integers."""
+    size = array.array("i").itemsize
+    # little-endian integers, with the bit values in their lowest bytes.
+    # Translating all bytes at once is much faster than shifting one by one.
+    column = bytearray(len(data) * size)
+    column[::size] = data.translate(_BIT_TABLES[bit])
+    values = array.array("i", column)
     if sys.byteorder == "big":
         values.byteswap()
     return values
@@ -2321,9 +2337,8 @@ class _BinaryDatReader(_DatReader):
         self.TIME_BYTES = 4
         self.SAMPLE_NUMBER_BYTES = 4
 
-        # array typecodes of the analog and the 16 bits status values
+        # array typecode of the analog values
         self.ANALOG_TYPECODE = "h"
-        self.STATUS_TYPECODE = "H"
 
         if self._rev_year == REV_1991:
             self.DATA_MISSING = -1  # 0xFFFF
@@ -2344,12 +2359,6 @@ class _BinaryDatReader(_DatReader):
         missing = self.DATA_MISSING
         nan = float('nan')
         return [a * value + b if value != missing else nan for value in yint]
-
-    def _get_status_values(self, group, chnindex: int):
-        """Return the status values of the bit chnindex of a group of 16 bits."""
-        if _HAS_NUMPY and self._use_numpy_arrays:
-            return (numpy.asarray(group) >> chnindex) & 1
-        return [(word >> chnindex) & 1 for word in group]
 
     @property
     def is_lazy(self) -> bool:
@@ -2460,15 +2469,14 @@ class _BinaryDatReader(_DatReader):
 
     def _decode_status(self, ichannel: int):
         """Return the values of the status channel ichannel."""
-        igroup, chnindex = divmod(ichannel, 16)
+        # The groups of 16 status bits are little-endian, so the channels are
+        # in bit order from the first status byte on.
+        ibyte, bit = divmod(ichannel, 8)
         offset = self.SAMPLE_NUMBER_BYTES + self.TIME_BYTES + \
-            self._cfg.analog_count * self.ANALOG_BYTES + \
-            igroup * self.STATUS_BYTES
-        group = self._unpack(offset, self.STATUS_TYPECODE)
-        values = _preallocate_values("i", self._total_samples,
-                                     self._use_numpy_arrays)
-        _copy_values(values, 0, self._get_status_values(group, chnindex))
-        return values
+            self._cfg.analog_count * self.ANALOG_BYTES + ibyte
+        status_bytes = self._unpack(offset, "B").tobytes()
+        values = _bit_values(status_bytes, bit)
+        return _as_values(values, self._use_numpy_arrays)
 
 
 class _Binary32DatReader(_BinaryDatReader):

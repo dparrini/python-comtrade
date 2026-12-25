@@ -1145,6 +1145,62 @@ class TestStatusOnlyBinaryReading(unittest.TestCase):
                 self.assertEqual(list(obj.status[1]), [0, 0, 1])
 
 
+class TestBinaryStatusGroups(unittest.TestCase):
+    """Binary DAT files with several groups of 16 status channels."""
+    use_numpy_arrays = False
+    # one row for each status group value, the last group is not full
+    GROUPS = [(0x0001, 0x8000, 0x0001), (0x8000, 0x0180, 0x0002),
+              (0xA5C3, 0x1234, 0x0003), (0xFFFF, 0xFFFF, 0xFFFF),
+              (0x0000, 0x0000, 0x0000)]
+    STATUS_COUNT = 34
+
+    def read(self, dat_format, typecode, extra=b"", **kwargs):
+        lines = ["STATION,DEVICE,2013",
+                 "{0},1A,{1}D".format(self.STATUS_COUNT + 1, self.STATUS_COUNT),
+                 "1,Signal,,,V,1,0,0,-1,1,1,1,S"]
+        lines += ["{0},Status {0},,,0".format(i + 1)
+                  for i in range(self.STATUS_COUNT)]
+        lines += ["60", "1", "1000,{}".format(len(self.GROUPS)),
+                  "01/01/2024,00:00:00.000000", "01/01/2024,00:00:00.000000",
+                  dat_format, "1", ""]
+        # nonzero bits in the fields next to the status groups
+        dat = b"".join(struct.pack("<II" + typecode + "3H", n, n * 1000, -1, *groups)
+                       for n, groups in enumerate(self.GROUPS, 1))
+        obj = Comtrade(ignore_warnings=True,
+                       use_numpy_arrays=self.use_numpy_arrays)
+        obj.read("\n".join(lines), dat + extra, **kwargs)
+        return obj
+
+    def test_status_values(self):
+        expected = [[(groups[i // 16] >> (i % 16)) & 1 for groups in self.GROUPS]
+                    for i in range(self.STATUS_COUNT)]
+        # with and without an incomplete row at the end of the file
+        for dat_format, typecode in (("BINARY", "h"), ("BINARY32", "i"),
+                                     ("FLOAT32", "f")):
+            for lazy in (False, True):
+                for extra in (b"", b"\xff" * 5):
+                    with self.subTest(format=dat_format, lazy=lazy, extra=extra):
+                        obj = self.read(dat_format, typecode, extra, lazy=lazy)
+                        self.assertEqual([list(values) for values in obj.status],
+                                         expected)
+
+    def test_status_values_type(self):
+        values = self.read("BINARY", "h").status[0]
+        self.assertIsInstance(values, array.array)
+        self.assertEqual(values.typecode, "i")
+
+
+@unittest.skipUnless(comtrade._HAS_NUMPY, "numpy is not installed")
+class TestBinaryStatusGroupsNumpy(TestBinaryStatusGroups):
+    """Several groups of 16 status channels using numpy arrays."""
+    use_numpy_arrays = True
+
+    def test_status_values_type(self):
+        values = self.read("BINARY", "h").status[0]
+        self.assertEqual(values.dtype, "int32")
+        self.assertTrue(values.flags.writeable)
+
+
 class TestAnalogChannelSkew(unittest.TestCase):
     """ASCII DAT file with skewed analog channels."""
     use_numpy_arrays = False
