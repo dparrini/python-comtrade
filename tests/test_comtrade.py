@@ -818,6 +818,91 @@ class TestCffEncodingHandling(unittest.TestCase):
         self.assertEqual(obj.status_count, 1)
  
 
+class TestCffSections(unittest.TestCase):
+    """Sections of CFF files with ASCII and binary data."""
+    CFG = ["STATION,DEVICE,2013", "2,1A,1D", "1,IA,,,A,1,0,0,-9,9,1,1,P",
+           "1,Trip,,,0", "60", "1", "1000,3", "01/01/2020,10:30:00.000000",
+           "01/01/2020,10:30:00.000000"]
+    ASCII_ROWS = ["1,0,10,0", "2,1000,-20,1", "3,2000,30,0"]
+
+    def setUp(self):
+        self.tmp_dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp_dir)
+
+    def load(self, lines, data=b"", newline="\r\n", **kwargs):
+        path = os.path.join(self.tmp_dir, "sample.cff")
+        with open(path, "wb") as file:
+            file.write("".join(line + newline for line in lines).encode() + data)
+        obj = Comtrade(ignore_warnings=True).load(path, **kwargs)
+        self.addCleanup(obj.close)
+        return obj
+
+    def cfg_section(self, ft):
+        return ["--- file type: CFG ---", *self.CFG, ft, "1"]
+
+    def test_ascii(self):
+        lines = [*self.cfg_section("ASCII"),
+                 "--- file type: INF ---", "[Public]", "", "  Key=Value  ",
+                 "--- FILE TYPE: hdr ---", "First line", "", "Last line",
+                 "--- file type: DAT ASCII ---", *self.ASCII_ROWS]
+        # with and without the <sub> end of file marker
+        for newline in ("\n", "\r\n"):
+            for data in (b"", b"\x1a", b"\x1a" + newline.encode()):
+                with self.subTest(newline=newline, data=data):
+                    obj = self.load(lines, data, newline)
+                    self.assertEqual(obj.station_name, "STATION")
+                    self.assertEqual(obj.inf, "[Public]\n\nKey=Value")
+                    self.assertEqual(obj.hdr, "First line\n\nLast line")
+                    self.assertEqual(obj.total_samples, 3)
+                    self.assertEqual(list(obj.analog[0]), [10, -20, 30])
+                    self.assertEqual(list(obj.status[0]), [0, 1, 0])
+
+    def test_sections_after_ascii_data(self):
+        obj = self.load(["text before the first section",
+                         *self.cfg_section("ASCII"),
+                         "--- file type: DAT ASCII ---", *self.ASCII_ROWS,
+                         "--- file type: HDR ---", "Header"])
+        self.assertEqual(list(obj.analog[0]), [10, -20, 30])
+        self.assertEqual(obj.hdr, "Header")
+        self.assertEqual(obj.inf, "")
+
+    def test_binary(self):
+        # the data starts with a line feed, and has line endings and a section
+        # header, which are not text lines
+        values = [0x0A0D, 0x0D0A, 0x0A0A]
+        dat = b"".join(struct.pack("<IIhH", n, n * 1000, value, n % 2)
+                       for n, value in enumerate(values, 10))
+        self.assertEqual(dat[:1], b"\n")
+        extra = b"\r\n--- file type: HDR ---\r\nnot a header\r\n"
+        for newline in ("\n", "\r\n"):
+            for header in ("--- file type: DAT BINARY ---",
+                           "--- file type: DAT BINARY: {} ---".format(len(dat))):
+                for lazy in (False, True):
+                    with self.subTest(newline=newline, header=header, lazy=lazy):
+                        obj = self.load([*self.cfg_section("BINARY"),
+                                         "--- file type: HDR ---", "Header", header],
+                                        dat + extra, newline, lazy=lazy)
+                        self.assertEqual(obj.total_samples, 3)
+                        self.assertEqual(list(obj.analog[0]), values)
+                        self.assertEqual(list(obj.status[0]), [0, 1, 0])
+                        self.assertEqual(obj.hdr, "Header")
+
+    def test_truncated_binary(self):
+        dat = struct.pack("<IIhH", 1, 0, 5, 1) + struct.pack("<IIh", 2, 1000, 6)
+        obj = self.load([*self.cfg_section("BINARY"),
+                         "--- file type: DAT BINARY: 36 ---"], dat)
+        self.assertEqual(obj.total_samples, 1)
+        self.assertEqual(list(obj.analog[0]), [5])
+
+    def test_binary_without_data(self):
+        for lines in (["--- file type: DAT BINARY: 0 ---"], []):
+            with self.subTest(lines=lines):
+                obj = self.load([*self.cfg_section("BINARY"), *lines])
+                self.assertEqual(obj.total_samples, 0)
+
+
 class TestUtf8Bom(unittest.TestCase):
     """Files with a UTF-8 BOM (EF BB BF), read with the default UTF-8
     encoding."""

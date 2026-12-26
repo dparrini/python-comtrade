@@ -1909,18 +1909,13 @@ class Comtrade:
 
     @staticmethod
     def _read_mixed_text_bin_data_as_text(cff_file, encoding: str = "utf-8") -> str:
-        chunk_delimiter = b"\n"
-        current_chunk = []
-        while True:
-            current_value = cff_file.read(1)
-            if not current_value:
+        # Reading by line keeps the file position right after the last line
+        # returned, where the data of a binary DAT section starts.
+        for line in cff_file:
+            if not line.endswith(b"\n"):
+                # unterminated last line
                 break
-            if current_value != chunk_delimiter:
-                current_chunk.append(current_value)
-            else:
-                line = b"".join(current_chunk).decode(encoding, errors="ignore")
-                yield _strip_bom(line).strip()
-                current_chunk = []
+            yield _strip_bom(line[:-1].decode(encoding, errors="ignore")).strip()
 
     def _load_cff(self, cff_file_path: str, **kwargs):
         # stores each file type lines
