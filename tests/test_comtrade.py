@@ -385,6 +385,20 @@ class TestCfgWithSubCharsReading(TestCfg2Reading):
                                                             "tests/sample_files/sample_ascii.dat")
 
 
+class TestAsciiStatus(unittest.TestCase):
+    def test_status_fields(self):
+        for first, second, expected in [("1", "0", [1, 0]),
+                                        (" 1 ", "-2", [1, -2]),
+                                        ("01", "1", [1, 1])]:
+            obj = Comtrade()
+            obj.read(COMTRADE_SAMPLE_1_CFG, f"1,0,0,{first}\n2,347,-1,{second}\n")
+            self.assertEqual(obj.status[0], array.array("i", expected))
+
+    def test_invalid_status(self):
+        with self.assertRaises(ValueError):
+            Comtrade().read(COMTRADE_SAMPLE_1_CFG, "1,0,0,01\n2,347,-1,\n")
+
+
 class TestAsciiDatWithSubChars(unittest.TestCase):
     """ASCII DAT files ending with the <sub> (0x1A) control character, as
     some platforms append to text files."""
