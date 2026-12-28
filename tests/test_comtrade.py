@@ -385,6 +385,17 @@ class TestCfgWithSubCharsReading(TestCfg2Reading):
                                                             "tests/sample_files/sample_ascii.dat")
 
 
+class TestCfg1991WithSubChar(unittest.TestCase):
+    """The file type is the last line of 1991 revision CFG files, so the <sub>
+    (0x1A) control character may be appended to it."""
+    def test_file_type(self):
+        cfg = COMTRADE_SAMPLE_1991_DATE_CFG.rstrip("\n") + "\x1a"
+        obj = Comtrade(ignore_warnings=True)
+        obj.read(cfg, COMTRADE_SAMPLE_1991_DATE_DAT)
+        self.assertEqual(obj.ft, "ASCII")
+        self.assertEqual(obj.total_samples, 2)
+
+
 class TestAsciiStatus(unittest.TestCase):
     def test_status_fields(self):
         for first, second, expected in [("1", "0", [1, 0]),
