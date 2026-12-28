@@ -2308,8 +2308,15 @@ class _AsciiDatReader(_DatReader):
 
             # status values are the last ones of each line
             for i in range(status_count):
-                status_values[i].extend(
-                    map(int, map(operator.itemgetter(i - status_count), rows)))
+                fields = list(map(operator.itemgetter(i - status_count), rows))
+                if set(fields) <= {"0", "1"}:
+                    # Expand single digits directly to native array integers.
+                    digits = "".join(fields).encode("ascii")
+                    status_values[i].frombytes(
+                        digits.replace(b"0", struct.pack("i", 0))
+                        .replace(b"1", struct.pack("i", 1)))
+                else:
+                    status_values[i].extend(map(int, fields))
 
         if not past_window:
             self.missing_samples = self._total_samples - rows_read
