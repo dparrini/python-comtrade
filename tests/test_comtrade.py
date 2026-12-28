@@ -859,6 +859,21 @@ class TestCffSections(unittest.TestCase):
                     self.assertEqual(list(obj.analog[0]), [10, -20, 30])
                     self.assertEqual(list(obj.status[0]), [0, 1, 0])
 
+    def test_unterminated_last_line(self):
+        data_section = ["--- file type: DAT ASCII ---", *self.ASCII_ROWS[:-1]]
+        for newline in ("\n", "\r\n"):
+            for end in (b"", b"\x1a"):
+                with self.subTest(newline=newline, end=end):
+                    obj = self.load([*self.cfg_section("ASCII"), *data_section],
+                                    self.ASCII_ROWS[-1].encode() + end, newline)
+                    self.assertEqual(obj.total_samples, 3)
+                    self.assertEqual(list(obj.analog[0]), [10, -20, 30])
+                    self.assertEqual(list(obj.status[0]), [0, 1, 0])
+                    obj = self.load([*self.cfg_section("ASCII"), *data_section,
+                                     self.ASCII_ROWS[-1], "--- file type: HDR ---"],
+                                    b"Header" + end, newline)
+                    self.assertEqual(obj.hdr, "Header")
+
     def test_sections_after_ascii_data(self):
         obj = self.load(["text before the first section",
                          *self.cfg_section("ASCII"),
