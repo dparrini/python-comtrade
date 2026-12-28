@@ -1915,10 +1915,13 @@ class Comtrade:
         # Reading by line keeps the file position right after the last line
         # returned, where the data of a binary DAT section starts.
         for line in cff_file:
+            text = _strip_bom(line.decode(encoding, errors="ignore")).strip()
             if not line.endswith(b"\n"):
-                # unterminated last line
-                break
-            yield _strip_bom(line[:-1].decode(encoding, errors="ignore")).strip()
+                # unterminated last line, which may only be the <sub> marker
+                text = _eof_strip(text)
+                if not text:
+                    break
+            yield text
 
     def _load_cff(self, cff_file_path: str, **kwargs):
         # stores each file type lines
