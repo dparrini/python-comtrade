@@ -1425,17 +1425,16 @@ class Comtrade:
         """Return a pandas DataFrame object with comtrade data."""
         if _HAS_PANDAS:
             index_type = kwargs.get("index_type", "time")
-            data = {
-                "time": self.time,
-            }
-            data.update({self.analog_channel_ids[i]: self.analog[i] for i in range(self.analog_count)})
-            data.update({self.status_channel_ids[i]: self.status[i] for i in range(self.status_count)})
-            df = pd.DataFrame(data)
+            # channel names may be repeated, so columns are only named after
+            # the DataFrame is created
+            columns = [self.time, *self.analog, *self.status]
+            names = ["time", *self.analog_channel_ids, *self.status_channel_ids]
+            df = pd.DataFrame(dict(enumerate(columns)))
 
             if index_type == "time":
-                df.set_index("time", inplace=True)
-            elif index_type == "sample":
-                pass
+                df = df.set_index(0)
+                df.index.name = names.pop(0)
+            df.columns = names
             return df
         raise ComtradeError("pandas package is not installed.")
 
@@ -1543,17 +1542,21 @@ class Comtrade:
         channel_info = kwargs.get("channels", None) or {}
         status_columns = kwargs.get("status_columns", None)
         if status_columns is None:
-            status_columns = [column for column in data.columns
-                              if _is_status_series(data[column])]
-        status_columns = set(status_columns)
-        analog_columns = [c for c in data.columns if c not in status_columns]
-        status_columns = [c for c in data.columns if c in status_columns]
+            is_status = [_is_status_series(series) for _, series in data.items()]
+        else:
+            status_columns = set(status_columns)
+            is_status = [column in status_columns for column in data.columns]
+        # name and values of each channel (names may be repeated)
+        analog_columns = [item for item, status in zip(data.items(), is_status)
+                          if not status]
+        status_columns = [item for item, status in zip(data.items(), is_status)
+                          if status]
         analog_channels = [AnalogChannel(i + 1, 1.0, name=str(column),
                                          **channel_info.get(column, {}))
-                           for i, column in enumerate(analog_columns)]
+                           for i, (column, _) in enumerate(analog_columns)]
         status_channels = [StatusChannel(i + 1, name=str(column),
                                          **channel_info.get(column, {}))
-                           for i, column in enumerate(status_columns)]
+                           for i, (column, _) in enumerate(status_columns)]
 
         # CFG data
         cfg._station_name = str(kwargs.get("station_name", ""))
@@ -1594,11 +1597,11 @@ class Comtrade:
 
         rec._time_values = stored(times, float_type)
         rec._analog_values = [
-            stored(data[column].to_numpy(dtype=float).tolist(), float_type)
-            for column in analog_columns]
+            stored(series.to_numpy(dtype=float).tolist(), float_type)
+            for _, series in analog_columns]
         rec._status_values = [
-            stored([1 if value else 0 for value in data[column].tolist()], "i")
-            for column in status_columns]
+            stored([1 if value else 0 for value in series.tolist()], "i")
+            for _, series in status_columns]
         rec._total_samples = count
         rec._cfg_extract_channels_ids(cfg)
         rec._cfg_extract_phases(cfg)
@@ -2518,7 +2521,7 @@ def load_as_dataframe(cfg_or_cff_file_path, dat_file_path=None, **kwargs) -> "pd
     """Load and read comtrade files contents and returns a dataframe."""
     return Comtrade(**kwargs).load(cfg_or_cff_file_path,
                                    dat_file_path,
-                                   use_numpy_arrays=True, **kwargs).to_dataframe(**kwargs)
+                                   **kwargs).to_dataframe(**kwargs)
 
 
 def from_dataframe(df: "pd.DataFrame", **kwargs) -> Comtrade:

@@ -2421,6 +2421,30 @@ class TestFromDataFrame(unittest.TestCase):
                 self.assertEqual(saved.cfg.sample_rates, original.cfg.sample_rates)
                 self.assertEqual(_channel_values(saved), _channel_values(original))
 
+    def test_repeated_channel_names(self):
+        pd = comtrade.pd
+        names = ["IA", "IA", "time", "SPARE", "SPARE"]
+        df = pd.DataFrame([[1.5, 2.5, 3.5, 0, 1], [4.5, 5.5, 6.5, 1, 0]],
+                          columns=range(5), index=[0.0, 0.5])
+        df = df.astype({3: int, 4: int})
+        df.columns = names
+        obj = comtrade.from_dataframe(df)
+        self.assertEqual(obj.analog_channel_ids, names[:3])
+        self.assertEqual(obj.status_channel_ids, names[3:])
+        by_time = obj.to_dataframe()
+        self.assertEqual(list(by_time.columns), names)
+        self.assertEqual(list(by_time.index), [0.0, 0.5])
+        self.assertEqual(by_time.values.tolist(), df.values.tolist())
+        by_sample = obj.to_dataframe(index_type="sample")
+        self.assertEqual(list(by_sample.columns), ["time"] + names)
+
+    def test_load_as_dataframe_with_numpy_arrays(self):
+        path = "tests/sample_files/sample_ascii.cfg"
+        df = comtrade.load_as_dataframe(path, use_numpy_arrays=True,
+                                        ignore_warnings=True)
+        expected = comtrade.load_as_dataframe(path, ignore_warnings=True)
+        self.assertEqual(df.values.tolist(), expected.values.tolist())
+
     def test_sample_rate_and_status_columns(self):
         pd = comtrade.pd
         df = pd.DataFrame({"tap": [0, 1, 1], "breaker": [1.0, 0.0, 1.0]})
