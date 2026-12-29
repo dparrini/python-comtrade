@@ -108,6 +108,9 @@ _WARNING_INVALID_TIME = "Invalid time \"{}\". Using 00:00:00."
 # DAT file with fewer samples than the CFG file declares
 _WARNING_MISSING_SAMPLES = "The DAT file has {} fewer samples than the {} \
 declared in the CFG file. Only the samples in the DAT file were loaded."
+# Timestamp inside a leap second (seconds field of 60)
+_WARNING_LEAP_SECOND_TIMESTAMP = "Timestamp {} is inside a leap second, which \
+datetime objects can't represent. Using the first second of the next minute: {}."
 # Date time with year 0, month 0 and/or day 0.
 _WARNING_MIN_DATE = "Missing date values. Using minimum values: {}."
 # Invalid 2013 revision time information fields
@@ -330,10 +333,21 @@ def _read_timestamp(timestamp_line: str, rev_year: str, ignore_warnings: bool = 
     if day <= 0:
         day = 1
         using_min_data = True
+    # A leap second is written as the 60th second of a minute (23:59:60 in
+    # UTC, other minutes in local time), which datetime objects don't
+    # support. Like POSIX timegm, it's read as the next minute's first second.
+    leap_second = second == 60
+    if leap_second:
+        second = 59
     # Timezone info unsupported
     tzinfo = None
     timestamp = dt.datetime(year, month, day, hour, minute, second,
                             nanosecond // 1000, tzinfo)
+    if leap_second:
+        timestamp += dt.timedelta(seconds=1)
+        if not ignore_warnings:
+            warnings.warn(Warning(_WARNING_LEAP_SECOND_TIMESTAMP.format(
+                timestamp_line.strip(), str(timestamp))))
     if not ignore_warnings and using_min_data:
         warnings.warn(Warning(_WARNING_MIN_DATE.format(str(timestamp))))
     return timestamp, nano_sec, nanosecond % 1000

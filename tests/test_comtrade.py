@@ -1592,6 +1592,79 @@ class TestNumpyArraysReading(unittest.TestCase):
                 self.assertEqual(_channel_values(obj), _channel_values(expected))
 
 
+def _leap_second_cfg(start, trigger, time_code="0"):
+    """A 2013 revision CFG file with the given start and trigger timestamps,
+    recorded during the leap second at the end of 2016 (leapsec 1)."""
+    return ("STATION_NAME,EQUIPMENT,2013\n"
+            "1,1A,0D\n"
+            "1,IA,,,A,1,0,0,-32767,32767,1,1,P\n"
+            "60\n"
+            "1\n"
+            "1000,2\n"
+            f"{start}\n"
+            f"{trigger}\n"
+            "ASCII\n"
+            "1\n"
+            f"{time_code},{time_code}\n"
+            "0,1\n")
+
+
+COMTRADE_SAMPLE_LEAP_SECOND_DAT = "1,0,5\n2,1000,6\n"
+
+
+class TestLeapSecondTimestamps(unittest.TestCase):
+    """Timestamps inside a leap second (a seconds field of 60), which
+    datetime objects can't represent, are read as the first second of the
+    next minute."""
+    def read(self, start, trigger, time_code="0"):
+        obj = Comtrade(ignore_warnings=True)
+        obj.read(_leap_second_cfg(start, trigger, time_code),
+                 COMTRADE_SAMPLE_LEAP_SECOND_DAT)
+        return obj
+
+    def test_start_and_trigger_in_leap_second(self):
+        obj = self.read("31/12/2016,23:59:60.500000",
+                        "31/12/2016,23:59:60.900000")
+        self.assertEqual(obj.start_timestamp, dt.datetime(2017, 1, 1, 0, 0, 0, 500000))
+        self.assertEqual(obj.trigger_timestamp, dt.datetime(2017, 1, 1, 0, 0, 0, 900000))
+        self.assertAlmostEqual(obj.trigger_time, 0.4)
+        self.assertEqual(obj.cfg.leap_second, 1)
+
+    def test_trigger_in_leap_second(self):
+        obj = self.read("31/12/2016,23:59:59.900000",
+                        "31/12/2016,23:59:60.100000")
+        self.assertAlmostEqual(obj.trigger_time, 0.2)
+
+    def test_nanoseconds(self):
+        obj = self.read("31/12/2016,23:59:60.123456789",
+                        "31/12/2016,23:59:60.123456999")
+        expected = (dt.datetime(2017, 1, 1) - dt.datetime(1970, 1, 1)) \
+            // dt.timedelta(microseconds=1) * 1000 + 123456789
+        self.assertEqual(obj.start_timestamp_ns, expected)
+        self.assertEqual(obj.trigger_timestamp_ns - obj.start_timestamp_ns, 210)
+
+    def test_local_time(self):
+        # the leap second is at 05:29:60 in UTC+5:30
+        obj = self.read("01/01/2017,05:29:60.250000",
+                        "01/01/2017,05:29:60.250000", time_code="+5h30")
+        self.assertEqual(obj.start_timestamp, dt.datetime(2017, 1, 1, 5, 30, 0, 250000))
+        self.assertEqual(obj.start_timestamp_utc,
+                         dt.datetime(2017, 1, 1, 0, 0, 0, 250000, dt.timezone.utc))
+
+    def test_warning(self):
+        obj = Comtrade()
+        with self.assertWarns(Warning) as context:
+            obj.read(_leap_second_cfg("31/12/2016,23:59:60.500000",
+                                      "31/12/2016,23:59:60.500000"),
+                     COMTRADE_SAMPLE_LEAP_SECOND_DAT)
+        self.assertIn("leap second", str(context.warning))
+
+    def test_invalid_seconds(self):
+        with self.assertRaises(comtrade.ComtradeError):
+            self.read("31/12/2016,23:59:61.000000",
+                      "31/12/2016,23:59:61.000000")
+
+
 class TestTimeCodeParsing(unittest.TestCase):
     """2013 revision time code, time quality and leap second fields."""
     def test_time_codes(self):
