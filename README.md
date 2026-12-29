@@ -198,6 +198,16 @@ np.datetime64(rec.trigger_timestamp_ns, "ns")
 pd.Timestamp(rec.trigger_timestamp_ns)
 ```
 
+### Leap seconds timestamps
+
+A timestamp recorded during a leap second has a seconds field of 60 (such as
+`31/12/2016,23:59:60.500000`), which `datetime` objects can't represent. Like POSIX
+`timegm`, it's read as the first second of the next minute (`2017-01-01 00:00:00.500000`),
+with a warning. `trigger_time` stays right when the trigger timestamp is inside the leap
+second, but is one second short when the start timestamp is inside it and the trigger timestamp
+is after it. The 2013 revision `leap_second` field tells whether
+the recording device clock added or removed a leap second.
+
 
 ### Additional settings and features
 
