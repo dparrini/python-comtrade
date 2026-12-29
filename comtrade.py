@@ -995,9 +995,9 @@ class Cfg:
         self._time_base = min([self.time_base, self._get_time_base(nanosec)])
         line_count = line_count + 1
 
-        # DAT file type
+        # DAT file type (the last line of 1991 revision files)
         line = cfg.readline()
-        self._ft = line.strip()
+        self._ft = _eof_strip(line)
         line_count = line_count + 1
 
         # Timestamp multiplication factor
