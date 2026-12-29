@@ -1508,12 +1508,16 @@ class Comtrade:
                                     "time_column or sample_rate arguments.")
 
         start_ns, offset = _timestamp_ns(dt.datetime(1900, 1, 1), 0), None
+        is_datetime = pd.api.types.is_datetime64_any_dtype(times_src)
+        if is_datetime and count > 0:
+            first = times_src.array[0]
+            # a missing timestamp is only valid with a sample rate
+            if not (sample_rate and pd.isna(first)):
+                start_ns, offset = _to_timestamp_ns(first)
         if sample_rate:
             times = [i / sample_rate for i in range(count)]
-        elif pd.api.types.is_datetime64_any_dtype(times_src):
+        elif is_datetime:
             stamps = pd.DatetimeIndex(times_src)
-            if count > 0:
-                start_ns, offset = _to_timestamp_ns(stamps[0])
             if stamps.tz is not None:
                 stamps = stamps.tz_localize(None)
             times = ((stamps - stamps[0]) / pd.Timedelta(seconds=1)).tolist() \

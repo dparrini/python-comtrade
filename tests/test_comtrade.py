@@ -2423,6 +2423,25 @@ class TestFromDataFrame(unittest.TestCase):
                          dt.datetime(2024, 3, 5, 13, 0, tzinfo=dt.timezone.utc))
         self.assertEqual(saved.cfg.sample_rates, [[1000.0, 3]])
 
+    def test_datetime_index_with_sample_rate(self):
+        pd = comtrade.pd
+        index = pd.date_range("2024-03-05 10:00:00", periods=3,
+                              freq="1ms", tz="America/Sao_Paulo")
+        df = pd.DataFrame({"IA": [2.0, 3.0, 4.0]}, index=index)
+        obj = comtrade.from_dataframe(df, sample_rate=2000)
+        self.assertEqual(obj.start_timestamp, dt.datetime(2024, 3, 5, 10))
+        self.assertEqual(obj.trigger_timestamp, obj.start_timestamp)
+        self.assertEqual(obj.cfg.time_code, "-3")
+        self.assertEqual(list(obj.time), [0.0, 0.0005, 0.001])
+
+    def test_missing_first_datetime_with_sample_rate(self):
+        pd = comtrade.pd
+        index = pd.DatetimeIndex([None, "2024-03-05 10:00:00.001"])
+        df = pd.DataFrame({"IA": [2.0, 3.0]}, index=index)
+        obj = comtrade.from_dataframe(df, sample_rate=1000)
+        self.assertEqual(obj.start_timestamp, dt.datetime(1900, 1, 1))
+        self.assertEqual(list(obj.time), [0.0, 0.001])
+
     def test_timedelta_index_not_uniform(self):
         pd = comtrade.pd
         df = pd.DataFrame({"x": [1.0, 2.0, 3.0]},
